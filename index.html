@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Training Journal: Road to 8km</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body style="margin: 0; padding: 0; background-color: #FAF7F2;">
+
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+
+    // --- 1. Shim the AI's sandbox storage to use real browser LocalStorage ---
+    window.storage = {
+      get: (key) => Promise.resolve({ value: localStorage.getItem(key) }),
+      set: (key, val) => { localStorage.setItem(key, val); return Promise.resolve(true); }
+    };
+
+    /* ---------- Plan data, mirrors the 6-week Word doc plan ---------- */
+    const PLAN = [
+      {
+        week: 1, title: "Build the base",
+        focus: "Get comfortable running 4x/week again with one slightly longer run.",
+        runs: [
+          { day: "Tue", label: "Easy run", target: "3 km @ 7:40\u20138:00/km" },
+          { day: "Thu", label: "Easy run", target: "4.5 km @ 7:40\u20138:00/km" },
+          { day: "Sat", label: "Long run", target: "6 km @ 7:40\u20137:50/km" },
+          { day: "Sun", label: "Easy run", target: "3 km very easy" },
+        ],
+      },
+      {
+        week: 2, title: "Add a little volume",
+        focus: "Small, safe increase in long run distance.",
+        runs: [
+          { day: "Tue", label: "Easy run", target: "3 km @ 7:40\u20138:00/km" },
+          { day: "Thu", label: "Easy run", target: "4.5 km @ 7:40\u20138:00/km" },
+          { day: "Sat", label: "Long run", target: "6.5 km @ 7:40\u20137:50/km" },
+          { day: "Sun", label: "Easy run", target: "3 km easy" },
+        ],
+      },
+      {
+        week: 3, title: "Push the long run further",
+        focus: "New personal distance record \u2014 first run past 6 km.",
+        runs: [
+          { day: "Tue", label: "Easy run", target: "3.5 km @ 7:40\u20138:00/km" },
+          { day: "Thu", label: "Easy/steady", target: "5 km incl. 2 km @ 7:00\u20137:15/km" },
+          { day: "Sat", label: "Long run", target: "7 km @ 7:40\u20137:50/km" },
+          { day: "Sun", label: "Easy run", target: "3 km very easy" },
+        ],
+      },
+      {
+        week: 4, title: "Step-back / recovery week",
+        focus: "Volume drops on purpose \u2014 this is what makes week 5 possible.",
+        runs: [
+          { day: "Tue", label: "Easy run", target: "3 km @ 7:40\u20138:00/km" },
+          { day: "Thu", label: "Easy run", target: "4 km @ 7:40\u20138:00/km" },
+          { day: "Sat", label: "Long run", target: "6 km @ 7:40\u20137:50/km" },
+          { day: "Sun", label: "Optional easy", target: "2.5\u20133 km very easy, or rest" },
+        ],
+      },
+      {
+        week: 5, title: "Approach 8 km",
+        focus: "Get within touching distance of race day.",
+        runs: [
+          { day: "Tue", label: "Easy run", target: "3.5 km @ 7:40\u20138:00/km" },
+          { day: "Thu", label: "Easy/steady", target: "5 km incl. 2 km @ 7:00\u20137:15/km" },
+          { day: "Sat", label: "Long run", target: "7.5 km @ 7:40\u20137:50/km" },
+          { day: "Sun", label: "Easy run", target: "3 km very easy" },
+        ],
+      },
+      {
+        week: 6, title: "Goal week", focus: "Complete 8 km.",
+        runs: [
+          { day: "Tue", label: "Easy run", target: "2.5\u20133 km @ 7:40\u20138:00/km" },
+          { day: "Thu", label: "Easy run", target: "3 km @ 7:40\u20138:00/km" },
+          { day: "Sat", label: "GOAL RUN", target: "8 km @ 7:45\u20138:00/km" },
+        ],
+      },
+    ];
+
+    const STRENGTH = [
+      { day: "Mon", label: "Lower body" },
+      { day: "Tue", label: "Upper body" },
+      { day: "Wed", label: "Lower body" },
+    ];
+
+    const EFFORT_OPTIONS = [
+      { value: "easy", label: "Easy", color: "#A8BBA0" },
+      { value: "moderate", label: "Moderate", color: "#D6A24C" },
+      { value: "hard", label: "Hard", color: "#C1612F" },
+    ];
+
+    const runKey = (w, day) => `run:${w}:${day}`;
+    const strengthKey = (w, day) => `strength:${w}:${day}`;
+
+    /* ---------- Small UI atoms ---------- */
+
+    function EffortPicker({ value, onChange }) {
+      return (
+        <div style={{ display: "flex", gap: 6 }}>
+          {EFFORT_OPTIONS.map((opt) => {
+            const active = value === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onChange(active ? null : opt.value)}
+                style={{
+                  flex: 1,
+                  padding: "6px 8px",
+                  borderRadius: 7,
+                  border: `1px solid ${active ? opt.color : "#E2DCD0"}`,
+                  background: active ? opt.color : "#FFFDF9",
+                  color: active ? "#FFFDF9" : "#5C5750",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  transition: "all 0.15s ease",
+                  fontFamily: "inherit",
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    function RunRow({ run, entry, onUpdate, isGoal }) {
+      const [open, setOpen] = useState(false);
+      const done = !!entry?.done;
+
+      return (
+        <div
+          style={{
+            border: `1px solid ${isGoal ? "#C1612F" : "#E8E2D5"}`,
+            borderRadius: 12,
+            marginBottom: 10,
+            background: isGoal ? "#FBF1E9" : "#FFFDF9",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            onClick={() => setOpen((o) => !o)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "12px 14px",
+              cursor: "pointer",
+            }}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onUpdate({ ...entry, done: !done });
+              }}
+              aria-label={done ? "Mark run not done" : "Mark run done"}
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: "50%",
+                border: `2px solid ${done ? "#C1612F" : "#C7BFAE"}`,
+                background: done ? "#C1612F" : "transparent",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+                cursor: "pointer",
+              }}
+            >
+              {done && (
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                  <path d="M3 8.5L6.2 12L13 4" stroke="#FFFDF9" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
+            </button>
+
+            <div style={{ minWidth: 38, fontFamily: "'Source Serif 4', Georgia, serif", fontWeight: 600, fontSize: 14.5, color: "#1C3829" }}>
+              {run.day}
+            </div>
+
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: isGoal ? "#C1612F" : "#1C3829" }}>
+                {run.label}
+              </div>
+              <div style={{ fontSize: 12, color: "#8B8680", marginTop: 1 }}>{run.target}</div>
+            </div>
+
+            {entry?.distance && (
+              <div style={{ fontSize: 12.5, color: "#5C5750", fontWeight: 600, whiteSpace: "nowrap" }}>
+                {entry.distance} km
+              </div>
+            )}
+
+            <svg
+              width="11" height="11" viewBox="0 0 16 16" fill="none"
+              style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s", flexShrink: 0 }}
+            >
+              <path d="M3 6l5 5 5-5" stroke="#8B8680" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+
+          {open && (
+            <div style={{ padding: "0 14px 14px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", gap: 10 }}>
+                <label style={{ flex: 1 }}>
+                  <div style={{ fontSize: 11, color: "#8B8680", marginBottom: 4, fontWeight: 600, letterSpacing: "0.02em" }}>
+                    DISTANCE (KM)
+                  </div>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.1"
+                    min="0"
+                    placeholder="0.0"
+                    value={entry?.distance ?? ""}
+                    onChange={(e) => onUpdate({ ...entry, distance: e.target.value })}
+                    style={inputStyle}
+                  />
+                </label>
+                <label style={{ flex: 1 }}>
+                  <div style={{ fontSize: 11, color: "#8B8680", marginBottom: 4, fontWeight: 600, letterSpacing: "0.02em" }}>
+                    TIME (MM:SS)
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="00:00"
+                    value={entry?.time ?? ""}
+                    onChange={(e) => onUpdate({ ...entry, time: e.target.value })}
+                    style={inputStyle}
+                  />
+                </label>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11, color: "#8B8680", marginBottom: 5, fontWeight: 600, letterSpacing: "0.02em" }}>
+                  PERCEIVED EFFORT
+                </div>
+                <EffortPicker
+                  value={entry?.effort ?? null}
+                  onChange={(v) => onUpdate({ ...entry, effort: v })}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function StrengthRow({ item, done, onToggle }) {
+      return (
+        <button
+          type="button"
+          onClick={onToggle}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "8px 12px",
+            borderRadius: 9,
+            border: "1px solid #E8E2D5",
+            background: done ? "#EFF3EC" : "#FFFDF9",
+            cursor: "pointer",
+            fontFamily: "inherit",
+            textAlign: "left",
+            width: "100%",
+          }}
+        >
+          <div
+            style={{
+              width: 18, height: 18, borderRadius: 5, flexShrink: 0,
+              border: `2px solid ${done ? "#7C9473" : "#C7BFAE"}`,
+              background: done ? "#7C9473" : "transparent",
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}
+          >
+            {done && (
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none">
+                <path d="M3 8.5L6.2 12L13 4" stroke="#FFFDF9" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
+          </div>
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: "#1C3829" }}>{item.day}</span>
+          <span style={{ fontSize: 12.5, color: "#8B8680" }}>{item.label}</span>
+        </button>
+      );
+    }
+
+    const inputStyle = {
+      width: "100%",
+      padding: "8px 10px",
+      borderRadius: 8,
+      border: "1px solid #DCD5C5",
+      background: "#FFFFFF",
+      fontSize: 13.5,
+      color: "#1C3829",
+      fontFamily: "inherit",
+      boxSizing: "border-box",
+    };
+
+    /* ---------- Distance journey tracker ---------- */
+
+    function JourneyTracker({ cumulativeKm, totalKm }) {
+      const pct = Math.max(0, Math.min(1, cumulativeKm / totalKm));
+      const width = 100;
+      const pathD = `M 4 30 Q 25 5, 50 30 T ${width - 4} 30`;
+
+      return (
+        <div style={{ position: "relative" }}>
+          <svg viewBox={`0 0 ${width} 40`} style={{ width: "100%", height: 56, display: "block" }}>
+            <defs>
+              <linearGradient id="trail" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#C1612F" />
+                <stop offset="100%" stopColor="#D6824F" />
+              </linearGradient>
+              <clipPath id="trailClip">
+                <rect x="0" y="0" width={width * pct} height="40" />
+              </clipPath>
+            </defs>
+            <path d={pathD} fill="none" stroke="#E8E2D5" strokeWidth="2.5" strokeLinecap="round" />
+            <path d={pathD} fill="none" stroke="url(#trail)" strokeWidth="2.5" strokeLinecap="round" clipPath="url(#trailClip)" />
+            {(() => {
+              const t = pct;
+              const x = 4 + t * (width - 8);
+              return (
+                <circle cx={x} cy={30} r="2.6" fill="#C1612F" stroke="#FFFDF9" strokeWidth="1" />
+              );
+            })()}
+          </svg>
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: -4 }}>
+            <span style={{ fontSize: 11, color: "#8B8680", fontWeight: 600 }}>0 km</span>
+            <span style={{ fontSize: 11, color: "#8B8680", fontWeight: 600 }}>{totalKm} km goal</span>
+          </div>
+        </div>
+      );
+    }
+
+    /* ---------- Main App ---------- */
+
+    function RunningLog() {
+      const [entries, setEntries] = useState({});
+      const [strengthDone, setStrengthDone] = useState({});
+      const [openWeek, setOpenWeek] = useState(1);
+      const [loaded, setLoaded] = useState(false);
+      const [saveError, setSaveError] = useState(false);
+
+      useEffect(() => {
+        let cancelled = false;
+        async function load() {
+          try {
+            const res = await window.storage.get("running-log-data");
+            if (!cancelled && res?.value) {
+              const parsed = JSON.parse(res.value);
+              setEntries(parsed.entries || {});
+              setStrengthDone(parsed.strengthDone || {});
+            }
+          } catch (e) {
+            // no saved data yet
+          } finally {
+            if (!cancelled) setLoaded(true);
+          }
+        }
+        load();
+        return () => { cancelled = true; };
+      }, []);
+
+      const persist = useCallback(async (nextEntries, nextStrength) => {
+        try {
+          const result = await window.storage.set(
+            "running-log-data",
+            JSON.stringify({ entries: nextEntries, strengthDone: nextStrength })
+          );
+          if (!result) setSaveError(true);
+          else setSaveError(false);
+        } catch (e) {
+          setSaveError(true);
+        }
+      }, []);
+
+      const updateRun = (week, day, patch) => {
+        const key = runKey(week, day);
+        const next = { ...entries, [key]: patch };
+        setEntries(next);
+        persist(next, strengthDone);
+      };
+
+      const toggleStrength = (week, day) => {
+        const key = strengthKey(week, day);
+        const next = { ...strengthDone, [key]: !strengthDone[key] };
+        setStrengthDone(next);
+        persist(entries, next);
+      };
+
+      const cumulativeKm = Object.entries(entries).reduce((sum, [k, v]) => {
+        if (!k.startsWith("run:") || !v?.done) return sum;
+        const d = parseFloat(v.distance);
+        return sum + (isNaN(d) ? 0 : d);
+      }, 0);
+
+      const goalRunDone = entries[runKey(6, "Sat")]?.done;
+      const totalRunsLogged = Object.entries(entries).filter(([k, v]) => k.startsWith("run:") && v?.done).length;
+      const totalRuns = PLAN.reduce((s, w) => s + w.runs.length, 0);
+
+      if (!loaded) {
+        return (
+          <div style={{ padding: 40, fontFamily: "'Source Serif 4', Georgia, serif", color: "#8B8680", textAlign: "center" }}>
+            Loading your log...
+          </div>
+        );
+      }
+
+      return (
+        <div style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif", background: "#FAF7F2", minHeight: "100vh", padding: "20px 16px 48px", boxSizing: "border-box" }}>
+          <style>{`
+            @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+            * { box-sizing: border-box; }
+            input:focus { outline: 2px solid #C1612F; outline-offset: 1px; }
+            button:focus-visible { outline: 2px solid #C1612F; outline-offset: 2px; }
+          `}</style>
+
+          <div style={{ maxWidth: 480, margin: "0 auto" }}>
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "#C1612F", letterSpacing: "0.08em", marginBottom: 4 }}>
+                TRAINING JOURNAL
+              </div>
+              <h1 style={{ fontFamily: "'Source Serif 4', Georgia, serif", fontSize: 26, fontWeight: 700, color: "#1C3829", margin: 0, lineHeight: 1.15 }}>
+                My road to 8 km
+              </h1>
+            </div>
+
+            <div style={{ background: "#FFFDF9", border: "1px solid #E8E2D5", borderRadius: 16, padding: "18px 18px 14px", marginBottom: 20 }}>
+              <JourneyTracker cumulativeKm={cumulativeKm} totalKm={8} />
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10, paddingTop: 12, borderTop: "1px solid #EFE9DD" }}>
+                <div>
+                  <div style={{ fontSize: 19, fontWeight: 700, color: "#1C3829", fontFamily: "'Source Serif 4', Georgia, serif" }}>
+                    {totalRunsLogged}/{totalRuns}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#8B8680" }}>runs logged</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: 19, fontWeight: 700, color: "#1C3829", fontFamily: "'Source Serif 4', Georgia, serif" }}>
+                    {cumulativeKm.toFixed(1)}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#8B8680" }}>total km run</div>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ fontSize: 19, fontWeight: 700, color: goalRunDone ? "#C1612F" : "#1C3829", fontFamily: "'Source Serif 4', Georgia, serif" }}>
+                    {goalRunDone ? "Done" : "6 wks"}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#8B8680" }}>{goalRunDone ? "goal run ✓" : "to goal"}</div>
+                </div>
+              </div>
+            </div>
+
+            {saveError && (
+              <div style={{ fontSize: 12, color: "#C1612F", marginBottom: 14, padding: "8px 12px", background: "#FBF1E9", borderRadius: 8 }}>
+                Couldn’t save just now — your entry may not persist. Try again in a moment.
+              </div>
+            )}
+
+            {PLAN.map((wk) => {
+              const isOpen = openWeek === wk.week;
+              const weekRunsDone = wk.runs.filter((r) => entries[runKey(wk.week, r.day)]?.done).length;
+              return (
+                <div key={wk.week} style={{ marginBottom: 12 }}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenWeek(isOpen ? null : wk.week)}
+                    style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", background: isOpen ? "#1C3829" : "#FFFDF9", border: `1px solid ${isOpen ? "#1C3829" : "#E8E2D5"}`, borderRadius: 13, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}
+                  >
+                    <div style={{ fontFamily: "'Source Serif 4', Georgia, serif", fontSize: 13, fontWeight: 700, color: isOpen ? "#FAF7F2" : "#C1612F", minWidth: 30 }}>
+                      W{wk.week}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: isOpen ? "#FAF7F2" : "#1C3829" }}>
+                        {wk.title}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: isOpen ? "#C9D6C2" : "#8B8680", marginTop: 1 }}>
+                        {weekRunsDone}/{wk.runs.length} runs logged
+                      </div>
+                    </div>
+                    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" style={{ transform: isOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s", flexShrink: 0 }}>
+                      <path d="M3 6l5 5 5-5" stroke={isOpen ? "#FAF7F2" : "#8B8680"} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+
+                  {isOpen && (
+                    <div style={{ padding: "14px 2px 0" }}>
+                      <p style={{ fontSize: 12.5, color: "#5C5750", margin: "0 0 12px", lineHeight: 1.5 }}>
+                        {wk.focus}
+                      </p>
+                      {wk.runs.map((run) => (
+                        <RunRow key={run.day} run={run} entry={entries[runKey(wk.week, run.day)]} onUpdate={(patch) => updateRun(wk.week, run.day, patch)} isGoal={run.label === "GOAL RUN"} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // --- 2. Tell React to grab the <div id="root"> and render the app ---
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<RunningLog />);
+  </script>
+</body>
+</html>
